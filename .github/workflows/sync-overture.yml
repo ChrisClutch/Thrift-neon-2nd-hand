@@ -1,0 +1,29 @@
+name: Sync Salem clothing database
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 12 * * 1'
+permissions:
+  contents: write
+concurrency:
+  group: salem-data-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install overturemaps
+      - run: python scripts/sync-overture.py
+      - run: |
+          git config user.name "Salem Threads Bot"
+          git config user.email "bot@salem-threads.local"
+          git add public/data/stores.verified.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh Salem open-data clothing directory"
+            git push
+          fi
