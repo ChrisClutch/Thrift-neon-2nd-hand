@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SALEM THREADS // 3D GTA-Style Clothing & Thrift Radar</title>
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css" rel="stylesheet" />
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js"></script>
+  <style>
+    :root {
+      --bg: #080510;
+      --panel: rgba(12, 8, 24, 0.86);
+      --card: rgba(24, 17, 45, 0.78);
+      --pink: #ff2a85;
+      --cyan: #00f0ff;
+      --gold: #ffb800;
+      --green: #00ff9d;
+      --red: #ff4757;
+      --muted: #a99ec7;
+      --border: rgba(255, 42, 133, 0.42);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+    body { background: var(--bg); color: #fff; overflow: hidden; height: 100vh; }
+    #map { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+
+    /* Left Directory HUD */
+    .sidebar {
+      position: fixed; top: 14px; left: 14px; bottom: 14px; width: 385px; max-width: calc(100vw - 28px);
+      background: var(--panel); backdrop-filter: blur(18px);
+      border: 1px solid var(--border); border-left: 4px solid var(--pink);
+      display: flex; flex-direction: column; z-index: 20;
+      box-shadow: 0 16px 50px rgba(0, 0, 0, 0.78);
+    }
+    .header { padding: 14px 16px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+    .title-row { display: flex; justify-content: space-between; align-items: center; }
+    .brand {
+      font-size: 20px; font-weight: 900; letter-spacing: 2px; text-transform: uppercase;
+      background: linear-gradient(90deg, var(--pink), var(--gold), var(--cyan));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .clock { font-family: monospace; font-size: 12px; color: var(--cyan); font-weight: 700; }
+    .sub { font-size: 11px; color: var(--muted); margin-top: 3px; text-transform: uppercase; letter-spacing: 0.7px; }
+
+    .controls { padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,0.08); display: flex; flex-direction: column; gap: 8px; }
+    .row { display: flex; gap: 6px; }
+    .search {
+      flex: 1; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.16);
+      color: #fff; padding: 8px 10px; font-size: 13px; outline: none;
+    }
+    .search:focus { border-color: var(--cyan); }
+    .btn-gps {
+      background: rgba(0,240,255,0.14); border: 1px solid var(--cyan); color: var(--cyan);
+      padding: 0 10px; font-size: 11px; font-weight: 800; cursor: pointer; text-transform: uppercase;
+    }
+    .btn-gps.active { background: var(--cyan); color: #000; }
+
+    .seg-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+    .seg {
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12);
+      color: #d3cbe8; padding: 5px; font-size: 11px; font-weight: 800; text-transform: uppercase; cursor: pointer;
+    }
+    .seg.active { background: linear-gradient(90deg, var(--pink), #b026ff); border-color: var(--pink); color: #fff; }
+
+    .pills { display: flex; gap: 5px; flex-wrap: wrap; }
+    .pill {
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.14);
+      color: #d6d0e8; padding: 4px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer; text-transform: uppercase;
+    }
+    .pill.active { background: var(--cyan); border-color: var(--cyan); color: #06121a; }
+    .pill.open-pill.active { background: var(--green); border-color: var(--green); color: #041d12; }
+
+    .sort-bar { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); }
+    .sort-sel { background: #140e26; color: #fff; border: 1px solid rgba(255,255,255,0.18); padding: 3px 6px; font-size: 11px; }
+
+    /* Store Cards */
+    .list { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; }
+    .card {
+      background: var(--card); border: 1px solid rgba(255,255,255,0.09);
+      padding: 11px; cursor: pointer; transition: 0.16s;
+    }
+    .card:hover, .card.selected { border-color: var(--cyan); box-shadow: 0 0 18px rgba(0,240,255,0.25); }
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .store-name { font-size: 14px; font-weight: 800; }
+    .badge { font-size: 9.5px; font-weight: 800; padding: 2px 6px; text-transform: uppercase; white-space: nowrap; }
+    .b-open { background: rgba(0,255,157,0.16); color: var(--green); border: 1px solid var(--green); }
+    .b-soon { background: rgba(255,184,0,0.18); color: var(--gold); border: 1px solid var(--gold); }
+    .b-closed { background: rgba(255,71,87,0.16); color: var(--red); border: 1px solid var(--red); }
+    .b-unk { background: rgba(255,255,255,0.08); color: var(--muted); }
+
+    .meta { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--muted); margin-top: 4px; flex-wrap: wrap; }
+    .stars { position: relative; display: inline-block; font-size: 12px; color: #3a3154; letter-spacing: 1px; }
+    .stars-fill { position: absolute; top: 0; left: 0; overflow: hidden; white-space: nowrap; color: var(--gold); }
+    .tip { font-size: 11.5px; color: #ece6ff; margin-top: 6px; line-height: 1.35; border-left: 2px solid var(--gold); padding-left: 7px; }
+    .addr { font-size: 11px; color: var(--muted); margin-top: 5px; }
+    .actions { display: flex; gap: 5px; margin-top: 8px; flex-wrap: wrap; }
+    .act {
+      font-size: 10px; font-weight: 800; text-transform: uppercase; padding: 4px 8px;
+      border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.05);
+      color: #fff; text-decoration: none; cursor: pointer;
+    }
+    .act:hover { border-color: var(--cyan); color: var(--cyan); }
+    .act.mission { border-color: var(--pink); color: var(--pink); }
+    .act.mission.on { background: var(--pink); color: #fff; }
+
+    .sidebar-foot {
+      padding: 8px 12px; border-top: 1px solid rgba(255,255,255,0.08);
+      display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted);
+    }
+    .report-link { background: none; border: none; color: var(--cyan); font-size: 11px; font-weight: 700; cursor: pointer; text-transform: uppercase; }
+
+    /* Top-Center Mapbox 3D Controls */
+    .city-controls {
+      position: fixed; top: 14px; left: 414px; z-index: 15;
+      display: flex; gap: 6px; flex-wrap: wrap; max-width: calc(100vw - 760px);
+    }
+    .hud-chip {
+      background: var(--panel); backdrop-filter: blur(14px);
+      border: 1px solid rgba(255,255,255,0.18); color: #fff;
+      padding: 7px 10px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.6px;
+      text-transform: uppercase; cursor: pointer; transition: 0.15s;
+    }
+    .hud-chip:hover { border-color: var(--cyan); }
+    .hud-chip.active { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 14px rgba(255,184,0,0.35); }
+    .hud-chip.traffic-on { border-color: var(--green); color: var(--green); box-shadow: 0 0 14px rgba(0,255,157,0.35); }
+
+    /* Bottom District Fast-Travel Dock */
+    .district-dock {
+      position: fixed; bottom: 16px; left: 414px; right: 16px; z-index: 15;
+      display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; pointer-events: none;
+    }
+    .district-btn {
+      pointer-events: auto;
+      background: var(--panel); backdrop-filter: blur(14px);
+      border: 1px solid rgba(0,240,255,0.38); color: #e9e4f8;
+      padding: 7px 12px; font-size: 11px; font-weight: 800; letter-spacing: 0.8px;
+      text-transform: uppercase; cursor: pointer; transition: 0.18s;
+    }
+    .district-btn:hover, .district-btn.active {
+      background: var(--cyan); color: #05121c; transform: translateY(-2px);
+      box-shadow: 0 0 18px rgba(0,240,255,0.5);
+    }
+
+    /* Top-Right GTA Mission Planner */
+    .mission-hud {
+      position: fixed; top: 14px; right: 14px; width: 310px; z-index: 20;
+      background: var(--panel); backdrop-filter: blur(16px);
+      border: 1px solid rgba(0,240,255,0.4); border-top: 3px solid var(--cyan);
+      padding: 12px 14px; box-shadow: 0 12px 35px rgba(0,0,0,0.75);
+    }
+    .m-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 900; color: var(--cyan); text-transform: uppercase; letter-spacing: 1px; }
+    .m-presets { display: flex; gap: 5px; margin-top: 8px; flex-wrap: wrap; }
+    .m-preset { font-size: 10px; font-weight: 800; padding: 4px 7px; background: rgba(255,42,133,0.16); border: 1px solid var(--pink); color: #fff; cursor: pointer; text-transform: uppercase; }
+    .m-preset:hover { background: var(--pink); }
+    .m-stops { margin-top: 8px; max-height: 135px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
+    .m-stop { display: flex; justify-content: space-between; background: rgba(255,255,255,0.06); padding: 4px 7px; }
+    .m-stats { margin-top: 8px; font-family: monospace; font-size: 11.5px; color: var(--green); }
+    .m-btns { display: flex; gap: 6px; margin-top: 8px; }
+    .m-go { flex: 1; background: var(--pink); color: #fff; border: none; padding: 7px; font-size: 11px; font-weight: 800; text-transform: uppercase; cursor: pointer; }
+    .m-clr { background: transparent; color: var(--muted); border: 1px solid rgba(255,255,255,0.2); padding: 7px 10px; font-size: 11px; cursor: pointer; }
+
+    /* Glowing 3D Beacons */
+    .pin {
+      width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff;
+      cursor: pointer; position: relative; box-shadow: 0 0 14px currentColor;
+    }
+    .pin.open::after {
+      content: ""; position: absolute; inset: -6px; border-radius: 50%;
+      border: 2px solid currentColor; animation: pulse 1.8s infinite;
+    }
+    .player-pin {
+      width: 18px; height: 18px; border-radius: 50%; background: var(--cyan);
+      border: 3px solid #fff; box-shadow: 0 0 24px var(--cyan);
+    }
+    @keyframes pulse { 0% { transform: scale(0.8); opacity: 0.95; } 100% { transform: scale(2.3); opacity: 0; } }
+
+    .mapboxgl-popup-content {
+      background: rgba(12, 8, 24, 0.94) !important; color: #fff !important;
+      border: 1px solid var(--cyan); padding: 8px 10px !important; font-size: 12px;
+      box-shadow: 0 8px 25px rgba(0,0,0,0.75);
+    }
+    .mapboxgl-popup-tip { border-top-color: var(--cyan) !important; }
+
+    /* Modals (Report & Token Setup) */
+    .modal-bg { position: fixed; inset: 0; background: rgba(6, 4, 14, 0.85); backdrop-filter: blur(8px); z-index: 60; display: none; align-items: center; justify-content: center; }
+    .modal-bg.open { display: flex; }
+    .modal { width: 410px; max-width: 92vw; background: #120c24; border: 1px solid var(--cyan); border-top: 3px solid var(--pink); padding: 20px; }
+    .modal h3 { font-size: 15px; color: var(--cyan); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; }
+    .modal p { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin-bottom: 12px; }
+    .modal input, .modal select, .modal textarea {
+      width: 100%; background: #090614; color: #fff; border: 1px solid rgba(255,255,255,0.2);
+      padding: 9px; margin-bottom: 10px; font-size: 13px; outline: none;
+    }
+
+    @media (max-width: 920px) {
+      .mission-hud, .city-controls, .district-dock { display: none; }
+      .sidebar { top: auto; bottom: 0; left: 0; right: 0; width: 100%; max-width: 100%; height: 48vh; border-left: none; border-top: 3px solid var(--pink); }
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- Left Directory HUD -->
+  <aside class="sidebar">
+    <div class="header">
+      <div class="title-row">
+        <div class="brand">SALEM THREADS</div>
+        <div class="clock" id="clock">--:-- PT</div>
+      </div>
+      <div class="sub" id="sub-count">Initializing 3D Mapbox Standard...</div>
+    </div>
+
+    <div class="controls">
+      <div class="row">
+        <input id="search" class="search" placeholder="Search thrift, vintage, denim, sneakers..." />
+        <button id="gps-btn" class="btn-gps" onclick="enableGPS()">📍 GPS</button>
+      </div>
+      <div class="seg-bar">
+        <button class="seg active" onclick="setCondition('all', this)">All Clothing</button>
+        <button class="seg" onclick="setCondition('used', this)">Thrift / Used</button>
+        <button class="seg" onclick="setCondition('new', this)">New / Retail</button>
+      </div>
+      <div class="pills" id="cat-pills">
+        <button class="pill active" data-cat="All">All</button>
+        <button class="pill" data-cat="Thrift">Thrift</button>
+        <button class="pill" data-cat="Vintage">Vintage</button>
+        <button class="pill" data-cat="Consignment">Consignment</button>
+        <button class="pill" data-cat="Boutique">Boutique</button>
+        <button class="pill" data-cat="New Retail">New Retail</button>
+        <button class="pill" data-cat="Kids">Kids</button>
+        <button class="pill open-pill" id="open-btn">● Open Now</button>
+      </div>
+      <div class="sort-bar">
+        <span id="shown-count">0 shown</span>
+        <select id="sort" class="sort-sel">
+          <option value="rating">Highest Rated</option>
+          <option value="reviews">Most Reviewed</option>
+          <option value="distance">Closest to Me</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="list" id="store-list"></div>
+
+    <div class="sidebar-foot">
+      <span>3D Mapbox Standard • Directory Preview</span>
+      <button class="report-link" onclick="openReport()">+ Suggest / Report</button>
+    </div>
+  </aside>
+
+  <!-- 3D Lighting, Traffic & Orbit HUD -->
+  <div class="city-controls">
+    <button class="hud-chip active" onclick="setLighting('dusk', this)">🌅 GTA Dusk</button>
+    <button class="hud-chip" onclick="setLighting('night', this)">🌃 Night</button>
+    <button class="hud-chip" onclick="setLighting('dawn', this)">🌄 Dawn</button>
+    <button class="hud-chip" onclick="setLighting('day', this)">☀️ Day</button>
+    <button class="hud-chip" onclick="setLighting('auto', this)">⚡ Live Sun</button>
+    <button class="hud-chip" id="traffic-btn" onclick="toggleTraffic()">🚦 Traffic</button>
+    <button class="hud-chip" id="orbit-btn" onclick="toggleOrbit()">🎥 3D Orbit</button>
+  </div>
+
+  <!-- District Fast-Travel Dock -->
+  <div class="district-dock">
+    <button class="district-btn" onclick="flyDistrict('all', this)">Full Salem</button>
+    <button class="district-btn active" onclick="flyDistrict('downtown', this)">Downtown Vintage</button>
+    <button class="district-btn" onclick="flyDistrict('lancaster', this)">Lancaster NE</button>
+    <button class="district-btn" onclick="flyDistrict('south', this)">South Commercial</button>
+    <button class="district-btn" onclick="flyDistrict('west', this)">West Salem Hills</button>
+    <button class="district-btn" onclick="flyDistrict('keizer', this)">Keizer</button>
+  </div>
+
+  <!-- GTA Mission / Crawl Planner -->
+  <section class="mission-hud">
+    <div class="m-head">
+      <span>🎯 Thrift Crawl Mission</span>
+      <span id="m-count">0 stops</span>
+    </div>
+    <div class="m-presets">
+      <button class="m-preset" onclick="loadPreset('Vintage')">Downtown Vintage</button>
+      <button class="m-preset" onclick="loadPreset('Thrift')">Bargain Run</button>
+      <button class="m-preset" onclick="loadPreset('Boutique')">Boutique Walk</button>
+    </div>
+    <div class="m-stops" id="m-stops">
+      <div style="color:var(--muted); font-size:11px;">Tap "+ Mission" on any store to weave a glowing neon route through 3D Salem.</div>
+    </div>
+    <div class="m-stats" id="m-stats"></div>
+    <div class="m-btns">
+      <button class="m-go" onclick="launchGoogleMaps()">Launch GPS</button>
+      <button class="m-clr" onclick="clearMission()">Clear</button>
+    </div>
+  </section>
+
+  <!-- Community Report Modal -->
+  <div class="modal-bg" id="report-modal">
+    <div class="modal">
+      <h3>Update Salem Radar</h3>
+      <select id="rep-type">
+        <option value="SUGGEST_STORE">Suggest a Missing Clothing / Thrift Store</option>
+        <option value="CLOSED">Report Permanently Closed / Moved Store</option>
+        <option value="WRONG_INFO">Fix Hours, Address, or Tip</option>
+      </select>
+      <textarea id="rep-msg" rows="4" placeholder="Store name, street address, and what needs updating..."></textarea>
+      <div class="m-btns">
+        <button class="m-go" onclick="submitReport()">Submit</button>
+        <button class="m-clr" onclick="document.getElementById('report-modal').classList.remove('open')">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Instant Preview Token Prompt (Only appears if MAPBOX_TOKEN isn't pasted yet) -->
+  <div class="modal-bg" id="token-modal">
+    <div class="modal">
+      <h3>Activate 3D Mapbox Standard</h3>
+      <p>Paste your free Mapbox public token (<code>pk.eyJ...</code>) to unlock photorealistic 3D buildings, West Salem terrain hills, dusk lighting, and live traffic.</p>
+      <input id="token-input" placeholder="pk.eyJ1Ijoi..." />
+      <div class="m-btns">
+        <button class="m-go" onclick="saveTokenAndBoot()">Launch 3D City</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // STEP 1: Paste your URL-restricted Mapbox public token here before deploying to Cloudflare Pages:
+    const HARDCODED_MAPBOX_TOKEN = "";
+
+    const DISTRICTS = {
+      all:       { center: [-123.025, 44.943], zoom: 12.1, pitch: 55, bearing: -14 },
+      downtown:  { center: [-123.036, 44.943], zoom: 15.8, pitch: 66, bearing: -24 },
+      lancaster: { center: [-122.984, 44.948], zoom: 14.3, pitch: 60, bearing: 12 },
+      south:     { center: [-123.027, 44.898], zoom: 14.1, pitch: 60, bearing: -15 },
+      west:      { center: [-123.063, 44.945], zoom: 14.4, pitch: 65, bearing: 28 },
+      keizer:    { center: [-123.024, 44.994], zoom: 14.1, pitch: 58, bearing: -10 },
+    };
+
+    const FOG_PRESETS = {
+      dusk:  { color: "rgb(68, 28, 86)",  "high-color": "rgb(255, 82, 138)", "horizon-blend": 0.14, "space-color": "rgb(14, 8, 28)",  "star-intensity": 0.35 },
+      night: { color: "rgb(14, 10, 34)",  "high-color": "rgb(42, 18, 84)",   "horizon-blend": 0.10, "space-color": "rgb(5, 3, 14)",   "star-intensity": 0.80 },
+      dawn:  { color: "rgb(255, 192, 158)","high-color": "rgb(92, 126, 212)","horizon-blend": 0.12, "space-color": "rgb(22, 32, 68)", "star-intensity": 0.12 },
+      day:   { color: "rgb(218, 234, 250)","high-color": "rgb(98, 168, 245)","horizon-blend": 0.08 }
+    };
+
+    const CAT_COLORS = {
+      Thrift: "#00ff9d", Vintage: "#ff2a85", Consignment: "#00f0ff",
+      Boutique: "#ffb800", "New Retail": "#a855f7", "Off-Price": "#f97316", Kids: "#38bdf8", Free: "#22c55e"
+    };
+
+    const FALLBACK = [
+      { id: "f1", name: "Blast Off Vintage", category: "Vintage", condition: "used", price: "$$$", rating: 4.8, reviews: 224, address: "860 High St NE, Salem, OR 97301", lat: 44.9488, lng: -123.0309, tip: "Salem vintage staple! Owners Katie & Pete." },
+      { id: "f2", name: "Then Again Classics", category: "Vintage", condition: "used", price: "$$", rating: 5.0, reviews: 35, address: "233 Commercial St NE, Salem, OR 97301", lat: 44.9416, lng: -123.0398, tip: "Owner Christine curates classic downtown vintage." },
+      { id: "f3", name: "A Wonderful World PNW", category: "Vintage", condition: "used", price: "$$", rating: 4.5, reviews: 8, address: "285 Liberty St NE Suite 145, Salem, OR 97301", lat: 44.9421, lng: -123.0375, tip: "Handpicked denim & upcycled pieces in The Forge." },
+      { id: "f4", name: "Union Gospel Mission Thrift", category: "Thrift", condition: "used", price: "$", rating: 4.2, reviews: 240, address: "885 Commercial St NE, Salem, OR 97301", lat: 44.9485, lng: -123.0361, tip: "Realistic pricing supporting local homeless services." },
+      { id: "f5", name: "Goodwill Outlet (The Bins)", category: "Thrift", condition: "used", price: "$", rating: 3.8, reviews: 494, address: "3235 Portland Rd NE, Salem, OR 97301", lat: 44.9718, lng: -123.0124, tip: "Pay by the pound! True treasure hunt." },
+      { id: "f6", name: "Olive Boutique", category: "Boutique", condition: "new", price: "$$", rating: 4.3, reviews: 35, address: "480 Center St NE, Salem, OR 97301", lat: 44.9437, lng: -123.0342, tip: "Best denim selection in Salem! Owner Michelle." }
+    ];
+
+    let map, hoverPopup;
+    let STORES = [], selectedCat = "All", selectedCond = "all", openOnly = false;
+    let userLoc = null, missionIds = [], markers = [], playerMarker = null;
+    let orbiting = false, orbitRaf = null, trafficOn = false;
+
+    // Live Salem Clock
+    const updateClock = () => {
+      document.getElementById("clock").textContent =
+        new Date().toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" }) + " PT";
+    };
+    setInterval(updateClock, 10000); updateClock();
+
+    function getAutoPreset() {
+      const h = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Los_Angeles" })).getHours();
+      if (h >= 5 && h < 8) return "dawn";
+      if (h >= 8 && h < 17) return "day";
+      if (h >= 17 && h < 20) return "dusk";
+      return "night";
+    }
+
+    function getStatus(s) {
+      if (!s.hours?.periods?.length) return { open: null, text: "Check Hours", cls: "b-unk" };
+      const pt = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Los_Angeles" }));
+      const day = pt.getDay(), mins = pt.getHours() * 60 + pt.getMinutes();
+      for (const p of s.hours.periods) {
+        if (!p.open) continue;
+        if (!p.close && p.open.day === 0 && p.open.hour === 0) return { open: true, text: "OPEN 24H", cls: "b-open" };
+        if (p.open.day === day) {
+          const start = p.open.hour * 60 + (p.open.minute || 0);
+          const end = (p.close?.day !== day ? 1440 : 0) + (p.close?.hour || 0) * 60 + (p.close?.minute || 0);
+          if (mins >= start && mins < end) {
+            const left = end - mins;
+            return left <= 45 ? { open: true, text: `CLOSES ${left}M`, cls: "b-soon" } : { open: true, text: "OPEN NOW", cls: "b-open" };
+          }
+        }
+      }
+      return { open: false, text: "CLOSED", cls: "b-closed" };
+    }
+
+    function miles(lat1, lng1, lat2, lng2) {
+      const R = 3958.8, dLat = (lat2 - lat1) * Math.PI / 180, dLng = (lng2 - lng1) * Math.PI / 180;
+      const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function initMap(token) {
+      mapboxgl.accessToken = token;
+      hoverPopup = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: 14 });
+
+      map = new mapboxgl.Map({
+        container: "map",
+        style: "mapbox://styles/mapbox/standard",
+        ...DISTRICTS.downtown,
+        antialias: true
+      });
+
+      map.on("style.load", () => {
+        // 1. GTA 6 Vice City Dusk Lighting + Decluttered Skyline
+        map.setConfigProperty("basemap", "lightPreset", "dusk");
+        map.setConfigProperty("basemap", "showPointOfInterestLabels", false);
+        map.setConfigProperty("basemap", "show3dObjects", true);
+        map.setFog(FOG_PRESETS.dusk);
+
+        // 2. True 3D Elevation (Willamette Valley & West Salem Hills)
+        map.addSource("mapbox-dem", {
+          type: "raster-dem",
+          url: "mapbox://mapbox.mapbox-terrain-dem-v1",
+          tileSize: 512,
+          maxzoom: 14
+        });
+        map.setTerrain({ source: "mapbox-dem", exaggeration: 1.35 });
+
+        // 3. Real-Time Emissive Salem Traffic Overlay (starts hidden until toggled)
+        map.addSource("mapbox-traffic", {
+          type: "vector",
+          url: "mapbox://mapbox.mapbox-traffic-v1"
+        });
+        map.addLayer({
+          id: "live-traffic",
+          type: "line",
+          slot: "middle",
+          source: "mapbox-traffic",
+          "source-layer": "traffic",
+          layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2, 16, 5],
+            "line-emissive-strength": 0.9,
+            "line-color": [
+              "match", ["get", "congestion"],
+              "low", "#00ff9d",
+              "moderate", "#ffb800",
+              "heavy", "#ff5500",
+              "severe", "#ff1744",
+              "#00f0ff"
+            ]
+          }
+        });
+      });
+
+      ["mousedown", "touchstart", "wheel"].forEach(ev => map.on(ev, stopOrbit));
+
+      map.on("load", async () => {
+        for (const url of ["/api/stores", "/data/stores.verified.json"]) {
+          try {
+            const r = await fetch(url);
+            if (r.ok) { STORES = await r.json(); break; }
+          } catch {}
+        }
+        if (!STORES.length) STORES = FALLBACK;
+        document.getElementById("sub-count").textContent = `${STORES.length} Salem & Keizer Clothing Stores (not independently verified)`;
+        render();
+      });
+    }
+
+    function setLighting(mode, btn) {
+      if (!map) return;
+      document.querySelectorAll(".city-controls .hud-chip:not(#orbit-btn):not(#traffic-btn)").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      const preset = mode === "auto" ? getAutoPreset() : mode;
+      map.setConfigProperty("basemap", "lightPreset", preset);
+      map.setFog(FOG_PRESETS[preset]);
+    }
+
+    function toggleTraffic() {
+      if (!map || !map.getLayer("live-traffic")) return;
+      trafficOn = !trafficOn;
+      map.setLayoutProperty("live-traffic", "visibility", trafficOn ? "visible" : "none");
+      document.getElementById("traffic-btn").classList.toggle("traffic-on", trafficOn);
+    }
+
+    function stopOrbit() {
+      orbiting = false;
+      document.getElementById("orbit-btn").classList.remove("active");
+      if (orbitRaf) cancelAnimationFrame(orbitRaf);
+    }
+    function toggleOrbit() {
+      if (!map) return;
+      if (orbiting) return stopOrbit();
+      orbiting = true;
+      document.getElementById("orbit-btn").classList.add("active");
+      const spin = () => {
+        if (!orbiting) return;
+        map.rotateTo((map.getBearing() + 0.14) % 360, { duration: 0 });
+        orbitRaf = requestAnimationFrame(spin);
+      };
+      spin();
+    }
+
+    function flyDistrict(key, btn) {
+      if (!map) return;
+      stopOrbit();
+      document.querySelectorAll(".district-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      map.flyTo({ ...DISTRICTS[key], speed: 1.15 });
+    }
+
+    const starsHTML = (r) => !r ? "New" : `<span class="stars">★★★★★<span class="stars-fill" style="width:${(r/5)*100}%">★★★★★</span></span> <strong>${r.toFixed(1)}</strong>`;
+
+    function render() {
+      const q = document.getElementById("search").value.trim().toLowerCase();
+      const sort = document.getElementById("sort").value;
+
+      const list = STORES
+        .map(s => ({ ...s, st: getStatus(s), dist: userLoc ? miles(userLoc.lat, userLoc.lng, s.lat, s.lng) : null }))
+        .filter(s => {
+          if (selectedCond !== "all" && s.condition !== selectedCond && s.condition !== "both") return false;
+          if (selectedCat !== "All" && s.category !== selectedCat) return false;
+          if (openOnly && s.st.open !== true) return false;
+          if (q && !`${s.name} ${s.address} ${s.category} ${s.tip}`.toLowerCase().includes(q)) return false;
+          return true;
+        })
+        .sort((a, b) => sort === "distance" && userLoc ? (a.dist ?? 999) - (b.dist ?? 999)
+          : sort === "reviews" ? (b.reviews || 0) - (a.reviews || 0) : (b.rating || 0) - (a.rating || 0));
+
+      document.getElementById("shown-count").textContent = `${list.length} of ${STORES.length} stores`;
+
+      markers.forEach(m => m.remove());
+      markers = [];
+      list.forEach(s => {
+        const col = CAT_COLORS[s.category] || "#00f0ff";
+        const el = document.createElement("div");
+        el.className = `pin ${s.st.open === true ? "open" : ""}`;
+        el.style.background = col; el.style.color = col;
+        el.onmouseenter = () => hoverPopup.setLngLat([s.lng, s.lat]).setHTML(`<strong>${s.name}</strong><br><span style="color:${col}">${s.category}</span> • ${s.st.text}`).addTo(map);
+        el.onmouseleave = () => hoverPopup.remove();
+        el.onclick = () => focusStore(s.id);
+        markers.push(new mapboxgl.Marker({ element: el }).setLngLat([s.lng, s.lat]).addTo(map));
+      });
+
+      document.getElementById("store-list").innerHTML = list.map(s => {
+        const inM = missionIds.includes(s.id);
+        const sv = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lng}`;
+        const dir = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(s.name + " " + s.address)}`;
+        return `
+          <div class="card" id="card-${s.id}" onclick="focusStore('${s.id}')">
+            <div class="card-top">
+              <div class="store-name">${s.name}</div>
+              <span class="badge ${s.st.cls}">${s.st.text}</span>
+            </div>
+            <div class="meta">
+              <span style="color:${CAT_COLORS[s.category] || '#00f0ff'};font-weight:800">${s.category.toUpperCase()}</span>
+              <span>• ${s.price || "$$"}</span>
+              <span>• ${starsHTML(s.rating)} (${s.reviews || 0})</span>
+              ${s.dist !== null ? `<span style="color:var(--cyan)">• ${s.dist.toFixed(1)} mi</span>` : ""}
+            </div>
+            ${s.tip ? `<div class="tip">${s.tip}</div>` : ""}
+            <div class="addr">📍 ${s.address}</div>
+            <div class="actions" onclick="event.stopPropagation()">
+              <button class="act mission ${inM ? "on" : ""}" onclick="toggleMission('${s.id}')">${inM ? "✓ Mission" : "+ Mission"}</button>
+              <a class="act" href="${dir}" target="_blank">Directions</a>
+              <a class="act" href="${sv}" target="_blank">Street View</a>
+              ${s.website ? `<a class="act" href="${s.website}" target="_blank">Web</a>` : ""}
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    function focusStore(id) {
+      stopOrbit();
+      const s = STORES.find(x => x.id === id);
+      if (!s || !map) return;
+      map.flyTo({ center: [s.lng, s.lat], zoom: 16.8, pitch: 68, bearing: 18, speed: 1.2 });
+      document.querySelectorAll(".card").forEach(c => c.classList.remove("selected"));
+      const card = document.getElementById(`card-${id}`);
+      if (card) { card.classList.add("selected"); card.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+    }
+
+    function enableGPS() {
+      navigator.geolocation?.getCurrentPosition(pos => {
+        userLoc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        document.getElementById("gps-btn").classList.add("active");
+        document.getElementById("sort").value = "distance";
+        if (playerMarker) playerMarker.remove();
+        const el = document.createElement("div"); el.className = "player-pin";
+        playerMarker = new mapboxgl.Marker({ element: el }).setLngLat([userLoc.lng, userLoc.lat]).addTo(map);
+        map.flyTo({ center: [userLoc.lng, userLoc.lat], zoom: 14.8, pitch: 62 });
+        render();
+      }, () => alert("Allow location access to sort stores by distance."));
+    }
+
+    async function toggleMission(id) {
+      missionIds = missionIds.includes(id) ? missionIds.filter(x => x !== id) : [...missionIds, id];
+      render(); await drawRoute();
+    }
+    async function loadPreset(cat) {
+      missionIds = STORES.filter(s => s.category === cat).slice(0, 4).map(s => s.id);
+      render(); await drawRoute();
+    }
+    function clearMission() {
+      missionIds = [];
+      if (map?.getSource("route")) { map.removeLayer("route-glow"); map.removeLayer("route-line"); map.removeSource("route"); }
+      render(); drawRoute();
+    }
+
+    // Glowing Emissive 3D-Occluded Mission Route (Weaves between 3D buildings!)
+    async function drawRoute() {
+      const stops = missionIds.map(id => STORES.find(s => s.id === id)).filter(Boolean);
+      document.getElementById("m-count").textContent = `${stops.length} stops`;
+      const box = document.getElementById("m-stops"), stats = document.getElementById("m-stats");
+      if (!stops.length) {
+        box.innerHTML = `<div style="color:var(--muted);font-size:11px;">Tap "+ Mission" on any store to weave a glowing neon route through 3D Salem.</div>`;
+        stats.textContent = ""; return;
+      }
+      box.innerHTML = stops.map((s, i) => `<div class="m-stop"><span><strong>#${i+1}</strong> ${s.name}</span><button style="background:none;border:none;color:var(--pink);cursor:pointer" onclick="toggleMission('${s.id}')">✕</button></div>`).join("");
+      if (stops.length < 2) { stats.textContent = "Add 1 more stop to plot GPS line"; return; }
+
+      const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${stops.map(s => `${s.lng},${s.lat}`).join(";")}?overview=full&geometries=geojson`);
+      const route = (await res.json()).routes?.[0];
+      if (!route) return;
+      stats.textContent = `⚡ ${(route.distance / 1609.34).toFixed(1)} MI • ~${Math.round(route.duration / 60)} MIN DRIVE`;
+
+      const geo = { type: "Feature", geometry: route.geometry };
+      if (map.getSource("route")) {
+        map.getSource("route").setData(geo);
+      } else {
+        map.addSource("route", { type: "geojson", data: geo });
+        map.addLayer({
+          id: "route-glow", type: "line", slot: "middle", source: "route",
+          paint: { "line-color": "#ff2a85", "line-width": 12, "line-opacity": 0.4, "line-blur": 5, "line-emissive-strength": 1 }
+        });
+        map.addLayer({
+          id: "route-line", type: "line", slot: "middle", source: "route",
+          paint: { "line-color": "#00f0ff", "line-width": 4.5, "line-emissive-strength": 1 }
+        });
+      }
+      const b = new mapboxgl.LngLatBounds();
+      stops.forEach(s => b.extend([s.lng, s.lat]));
+      map.fitBounds(b, { padding: { top: 80, bottom: 90, left: 420, right: 330 }, pitch: 60, maxZoom: 15.2 });
+    }
+
+    function launchGoogleMaps() {
+      const stops = missionIds.map(id => STORES.find(s => s.id === id)).filter(Boolean);
+      if (!stops.length) return;
+      const dest = encodeURIComponent(stops.at(-1).address);
+      const wp = stops.slice(0, -1).map(s => encodeURIComponent(s.address)).join("|");
+      const orig = userLoc ? `&origin=${userLoc.lat},${userLoc.lng}` : "";
+      window.open(`https://www.google.com/maps/dir/?api=1${orig}&destination=${dest}${wp ? `&waypoints=${wp}` : ""}`, "_blank");
+    }
+
+    function setCondition(c, btn) {
+      selectedCond = c;
+      document.querySelectorAll(".seg").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active"); render();
+    }
+
+    function openReport() { document.getElementById("report-modal").classList.add("open"); }
+    async function submitReport() {
+      const reportType = document.getElementById("rep-type").value;
+      const message = document.getElementById("rep-msg").value.trim();
+      if (!message) return;
+      try { const response = await fetch("/api/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reportType, message }) }); if (!response.ok) throw new Error("Report unavailable"); } catch { alert("Reporting is not available yet. Your message has not been submitted."); return; }
+      document.getElementById("rep-msg").value = "";
+      document.getElementById("report-modal").classList.remove("open");
+      alert("Thanks! Submitted to the Salem Threads radar team.");
+    }
+
+    document.getElementById("search").oninput = render;
+    document.getElementById("sort").onchange = render;
+    document.querySelectorAll("#cat-pills .pill:not(.open-pill)").forEach(b => {
+      b.onclick = () => {
+        document.querySelectorAll("#cat-pills .pill:not(.open-pill)").forEach(x => x.classList.remove("active"));
+        b.classList.add("active"); selectedCat = b.dataset.cat; render();
+      };
+    });
+    document.getElementById("open-btn").onclick = (e) => { openOnly = !openOnly; e.target.classList.toggle("active", openOnly); render(); };
+
+    // Boot with hardcoded token OR localStorage preview token
+    function saveTokenAndBoot() {
+      const t = document.getElementById("token-input").value.trim();
+      if (!t.startsWith("pk.")) return alert("Please enter a valid Mapbox public token starting with pk.");
+      localStorage.setItem("salem_mapbox_token", t);
+      document.getElementById("token-modal").classList.remove("open");
+      initMap(t);
+    }
+
+    async function boot() {
+      let token = HARDCODED_MAPBOX_TOKEN;
+      if (!token) {
+        try {
+          const response = await fetch("/api/map-config");
+          if (response.ok) {
+            const config = await response.json();
+            if (typeof config.token === "string" && config.token.startsWith("pk.")) token = config.token;
+          }
+        } catch {}
+      }
+      token = token || localStorage.getItem("salem_mapbox_token");
+      if (token) initMap(token);
+      else document.getElementById("token-modal").classList.add("open");
+    }
+    boot();
+  </script>
+</body>
+</html>
