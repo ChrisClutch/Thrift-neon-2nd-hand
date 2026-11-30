@@ -228,6 +228,11 @@
         <button class="pill" data-cat="Boutique">Boutique</button>
         <button class="pill" data-cat="New Retail">New Retail</button>
         <button class="pill" data-cat="Kids">Kids</button>
+        <button class="pill" data-cat="Footwear">Footwear</button>
+        <button class="pill" data-cat="Off-Price">Off-Price</button>
+        <button class="pill" data-cat="Free">Free</button>
+        <button class="pill" id="local-btn">Local indie only</button>
+        <button class="pill" id="towns-btn">Nearby towns</button>
         <button class="pill open-pill" id="open-btn">● Open Now</button>
       </div>
       <div class="sort-bar">
@@ -243,7 +248,7 @@
     <div class="list" id="store-list"></div>
 
     <div class="sidebar-foot">
-      <span>3D Mapbox Standard • Directory Preview</span>
+      <span><a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener" style="color:inherit">Overture data &amp; attribution</a></span>
       <button class="report-link" onclick="openReport()">+ Suggest / Report</button>
     </div>
   </aside>
@@ -341,7 +346,7 @@
 
     const CAT_COLORS = {
       Thrift: "#00ff9d", Vintage: "#ff2a85", Consignment: "#00f0ff",
-      Boutique: "#ffb800", "New Retail": "#a855f7", "Off-Price": "#f97316", Kids: "#38bdf8", Free: "#22c55e"
+      Boutique: "#ffb800", "New Retail": "#a855f7", "Off-Price": "#f97316", Kids: "#38bdf8", Footwear: "#f472b6", Free: "#22c55e"
     };
 
     const FALLBACK = [
@@ -354,6 +359,7 @@
     ];
 
     let map, hoverPopup;
+    let localOnly = false, showTowns = false;
     let STORES = [], selectedCat = "All", selectedCond = "all", openOnly = false;
     let userLoc = null, missionIds = [], markers = [], playerMarker = null;
     let orbiting = false, orbitRaf = null, trafficOn = false;
@@ -509,7 +515,7 @@
       map.flyTo({ ...DISTRICTS[key], speed: 1.15 });
     }
 
-    const starsHTML = (r) => !r ? "New" : `<span class="stars">★★★★★<span class="stars-fill" style="width:${(r/5)*100}%">★★★★★</span></span> <strong>${r.toFixed(1)}</strong>`;
+    const starsHTML = (r) => !r ? "Not rated" : `<span class="stars">★★★★★<span class="stars-fill" style="width:${(r/5)*100}%">★★★★★</span></span> <strong>${r.toFixed(1)}</strong>`;
 
     function render() {
       const q = document.getElementById("search").value.trim().toLowerCase();
@@ -518,6 +524,8 @@
       const list = STORES
         .map(s => ({ ...s, st: getStatus(s), dist: userLoc ? miles(userLoc.lat, userLoc.lng, s.lat, s.lng) : null }))
         .filter(s => {
+          if (localOnly && s.isLocalIndie !== true) return false;
+          if (!showTowns && s.isSurroundingTown === true) return false;
           if (selectedCond !== "all" && s.condition !== selectedCond && s.condition !== "both") return false;
           if (selectedCat !== "All" && s.category !== selectedCat) return false;
           if (openOnly && s.st.open !== true) return false;
@@ -554,11 +562,12 @@
             </div>
             <div class="meta">
               <span style="color:${CAT_COLORS[s.category] || '#00f0ff'};font-weight:800">${s.category.toUpperCase()}</span>
-              <span>• ${s.price || "$$"}</span>
+              <span>• ${s.price || "Price unknown"}</span>
               <span>• ${starsHTML(s.rating)} (${s.reviews || 0})</span>
               ${s.dist !== null ? `<span style="color:var(--cyan)">• ${s.dist.toFixed(1)} mi</span>` : ""}
             </div>
             ${s.tip ? `<div class="tip">${s.tip}</div>` : ""}
+            ${s.verifiedAt ? `<div class="addr">Independently checked: ${s.verifiedAt}</div>` : s.importedAt ? `<div class="addr">Overture import: ${s.importedAt} • Not independently verified</div>` : ""}
             <div class="addr">📍 ${s.address}</div>
             <div class="actions" onclick="event.stopPropagation()">
               <button class="act mission ${inM ? "on" : ""}" onclick="toggleMission('${s.id}')">${inM ? "✓ Mission" : "+ Mission"}</button>
@@ -671,12 +680,14 @@
 
     document.getElementById("search").oninput = render;
     document.getElementById("sort").onchange = render;
-    document.querySelectorAll("#cat-pills .pill:not(.open-pill)").forEach(b => {
+    document.querySelectorAll("#cat-pills .pill[data-cat]").forEach(b => {
       b.onclick = () => {
-        document.querySelectorAll("#cat-pills .pill:not(.open-pill)").forEach(x => x.classList.remove("active"));
+        document.querySelectorAll("#cat-pills .pill[data-cat]").forEach(x => x.classList.remove("active"));
         b.classList.add("active"); selectedCat = b.dataset.cat; render();
       };
     });
+    document.getElementById("local-btn").onclick = e => { localOnly = !localOnly; e.target.classList.toggle("active",localOnly); render(); };
+    document.getElementById("towns-btn").onclick = e => { showTowns = !showTowns; e.target.classList.toggle("active",showTowns); render(); };
     document.getElementById("open-btn").onclick = (e) => { openOnly = !openOnly; e.target.classList.toggle("active", openOnly); render(); };
 
     // Boot with hardcoded token OR localStorage preview token
